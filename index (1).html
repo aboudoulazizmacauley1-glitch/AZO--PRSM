@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AZO PRISM – Jeu 3D de réflexion</title>
+<meta name="claude:search" content="AZO PRISM est un jeu arcade et de réflexion en 3D jouable sur téléphone et ordinateur. Le joueur change de couloir pour attraper les cubes numérotés qui respectent la règle de maths affichée (pairs, premiers, multiples, carrés). Style néon, score, combos, vies et astuces pédagogiques. Proche d’un runner 3D à thème calcul mental.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{color-scheme:dark;--bg:#070b1f;--fg:#eef1ff;--ac:#35e0ff;--ac2:#8a5cff;--ok:#4dff9a;--warn:#ff5c7a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;touch-action:manipulation}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:2}
+#sc{font-size:28px;font-weight:800;color:var(--ac)}#bs,#lv{font-size:12px;opacity:.7}
+#hr{font-size:20px;text-align:right;color:var(--warn)}
+#rule{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 62px);transform:translateX(-50%);background:rgba(138,92,255,.25);border:1px solid var(--ac2);border-radius:14px;padding:8px 16px;font-weight:700;font-size:16px;text-align:center;z-index:2;pointer-events:none;white-space:nowrap}
+#toast{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 112px);margin:auto;max-width:420px;background:rgba(10,16,50,.9);border:1px solid var(--ac);border-radius:12px;padding:10px 14px;font-size:14px;text-align:center;z-index:2;opacity:0;transition:opacity .4s;pointer-events:none}
+#ad{position:fixed;left:0;right:0;bottom:0;height:calc(50px + env(safe-area-inset-bottom,0px));background:#0d1236;border-top:1px solid #243;color:#6b74b8;font-size:11px;display:flex;align-items:center;justify-content:center;z-index:2}
+#ov{position:fixed;inset:0;background:rgba(5,8,24,.82);display:flex;align-items:center;justify-content:center;z-index:5;padding:20px}
+.box{max-width:400px;text-align:center}
+h1{font-size:44px;margin:0 0 4px;letter-spacing:3px;background:linear-gradient(90deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.box p{line-height:1.45;margin:10px 0;font-size:15px;opacity:.92}
+button{display:block;width:100%;margin:10px 0;padding:14px;border:0;border-radius:14px;font-size:17px;font-weight:700;background:linear-gradient(90deg,var(--ac),var(--ac2));color:#04061a;cursor:pointer}
+button.alt{background:transparent;border:1px solid var(--ac);color:var(--ac)}
+.hide{display:none!important}input{width:100%;padding:12px;margin:6px 0;border-radius:12px;border:1px solid var(--ac);background:#0d1236;color:var(--fg);font-size:16px;text-align:center}.box{max-height:100%;overflow:auto}.box button{margin:6px 0;padding:12px;font-size:15px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div><div id="sc">0</div><div id="bs"></div></div><div id="hr"></div></div>
+<div id="rule" class="hide"></div>
+<div id="toast"></div>
+<div id="ad">Espace publicitaire 320×50</div>
+<div id="ov"><div class="box" id="bx"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const L=[-3,0,3];
+const isP=n=>{if(n<2)return false;for(let i=2;i*i<=n;i++)if(n%i==0)return false;return true};
+const R=[
+{t:"Nombres pairs",f:n=>n%2==0,tip:"Un nombre pair finit par 0, 2, 4, 6 ou 8."},
+{t:"Multiples de 3",f:n=>n%3==0,tip:"Astuce : additionne les chiffres. Si le total est dans la table de 3, le nombre l’est aussi (51 → 5+1 = 6)."},
+{t:"Nombres premiers",f:isP,tip:"Un nombre premier n’est divisible que par 1 et lui-même. 2 est le seul premier pair !"},
+{t:"Multiples de 5",f:n=>n%5==0,tip:"Un multiple de 5 finit toujours par 0 ou 5."},
+{t:"Carrés parfaits",f:n=>Number.isInteger(Math.sqrt(n)),tip:"Un carré parfait = un nombre multiplié par lui-même : 4, 9, 16, 25, 36, 49…"},
+{t:"Multiples de 4",f:n=>n%4==0,tip:"Un multiple de 4 est deux fois de suite un nombre pair : 12 → 6 → 3."}
+];
+let best=0;try{best=+localStorage.getItem("azo_best")||0}catch(e){}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x070b1f);scene.fog=new THREE.Fog(0x070b1f,22,62);
+const cam=new THREE.PerspectiveCamera(60,1,.1,100);
+const ren=new THREE.WebGLRenderer({canvas:$("c"),antialias:true});
+function rs(){const w=innerWidth,h=innerHeight,p=w<h;ren.setPixelRatio(Math.min(devicePixelRatio||1,2));ren.setSize(w,h,false);cam.aspect=w/h;cam.position.set(0,p?7:5.5,p?14:10.5);cam.lookAt(0,0,-6);cam.updateProjectionMatrix()}
+addEventListener("resize",rs);rs();
+scene.add(new THREE.AmbientLight(0xffffff,.9));
+const dl=new THREE.DirectionalLight(0x9fb8ff,.6);dl.position.set(3,8,6);scene.add(dl);
+const grid=new THREE.GridHelper(120,40,0x3a4cff,0x1a2470);grid.position.y=-1.2;scene.add(grid);
+const sg=new THREE.BufferGeometry(),sp=[];for(let i=0;i<300;i++)sp.push((Math.random()-.5)*90,Math.random()*30+2,-Math.random()*90);
+sg.setAttribute("position",new THREE.Float32BufferAttribute(sp,3));scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0x9fc8ff,size:.25})));
+const player=new THREE.Mesh(new THREE.OctahedronGeometry(.9),new THREE.MeshStandardMaterial({color:0x35e0ff,emissive:0x1a8fff,emissiveIntensity:.8}));
+player.position.set(0,0,6);scene.add(player);
+const bg=new THREE.BoxGeometry(2.4,2.4,2.4),mc={};
+function mat(n){if(mc[n])return mc[n];const c=document.createElement("canvas");c.width=c.height=128;const x=c.getContext("2d"),g=x.createLinearGradient(0,0,128,128);
+g.addColorStop(0,"#2a3fd0");g.addColorStop(1,"#7a3cff");x.fillStyle=g;x.fillRect(0,0,128,128);x.strokeStyle="#9fe8ff";x.lineWidth=6;x.strokeRect(3,3,122,122);
+x.fillStyle="#fff";const ls=(""+n).split("\n"),fs=Math.min(70,Math.floor(200/Math.max(...ls.map(s=>s.length))));x.font="bold "+fs+"px sans-serif";x.textAlign="center";x.textBaseline="middle";ls.forEach((s,i)=>x.fillText(s,64,68+(i-(ls.length-1)/2)*fs*1.15));
+return mc[n]=new THREE.MeshLambertMaterial({map:new THREE.CanvasTexture(c)})}
+let ac;function beep(f,d){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
+let S={st:"menu"},rows=[],shake=0,toastT;
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function toast(t){const e=$("toast");e.innerHTML=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>e.style.opacity=0,3800)}
+function hud(){$("sc").textContent=S.score||0;$("bs").textContent="Record : "+best+(S.combo>1?"  ·  Combo ×"+Math.min(S.combo,5):"");$("hr").textContent="❤".repeat(Math.max(S.lives||0,0))}
+function clear(){rows.forEach(r=>r.m.forEach(m=>scene.remove(m)));rows=[]}
+function start(keep){if(!keep){clear();rnd=MODE==2?seed(+new Date().toISOString().slice(0,10).replace(/-/g,"")):Math.random;const a=R.length,b=a+A.length,od=shuffle(MODE==0?rg(0,a):MODE==1?rg(a,b):rg(0,b));S={st:"play",score:0,lives:3,combo:0,p:1,cnt:0,n:0,acc:99,extra:0,order:od,oi:0,cur:null,cr:mk(od[0]),used:false,games:(S.games||0)+1}}
+else{S.st="play";S.lives=2;S.combo=0;S.acc=99;rows.forEach(r=>{if(!r.done)r.done=true})}
+$("ov").classList.add("hide");hud()}
+function spawn(){const r=S.cr,lane=Math.floor(rnd()*3),m=[],v=[];
+for(let i=0;i<3;i++){const w=i==lane||rnd()<.2;const n=pk(r,w);
+const b=new THREE.Mesh(bg,mat(n));b.position.set(L[i],.3,-50);scene.add(b);m.push(b);v.push(w)}
+rows.push({z:-50,m,v,r,done:false});S.n++;if(S.n%8==0){S.oi=(S.oi+1)%S.order.length;S.cr=mk(S.order[S.oi]);S.extra=9}}
+function over(){S.st="over";if(S.score>best){best=S.score;try{localStorage.setItem("azo_best",best)}catch(e){}}
+const r=S.cur||R[0];
+$("bx").innerHTML="<h1>PERDU</h1><p style='font-size:30px;font-weight:800;color:var(--ac)'>"+S.score+" pts</p><p>Record : "+best+"</p><p>💡 <b>"+r.t+"</b><br>"+r.tip+"</p>"+(S.used?"":"<button id='rw'>▶ Continuer (regarder une pub)</button>")+"<div id='lbx'></div><button id='rp'>Rejouer</button><button id='mn' class='alt'>Menu</button>";
+$("ov").classList.remove("hide");$("rp").onclick=()=>start();$("mn").onclick=menu;lb(S.score).then(h=>{const e=$("lbx");if(e)e.innerHTML=h});
+if($("rw"))$("rw").onclick=()=>showRewardedAd(()=>{S.used=true;start(true)})}
+/* === PUBLICITÉ : remplacez cette fonction par le SDK de votre régie (AdSense/AdMob/…) === */
+function showRewardedAd(done){if(own().noads)return done();if(CFG.AD_CLIENT&&window.adBreak){adBreak({type:"reward",name:"continue",beforeReward:s=>s(),adViewed:done,adDismissed:()=>{},adBreakDone:()=>{}});return}let t=5;$("bx").innerHTML="<h1>PUB</h1><p>Emplacement de publicité récompensée</p><p id='cd' style='font-size:32px;font-weight:800'>"+t+"</p>";
+const iv=setInterval(()=>{t--;$("cd").textContent=t;if(t<=0){clearInterval(iv);done()}},1000)}
+function mv(d){if(S.st=="play"){const p=Math.max(0,Math.min(2,S.p+d));if(p!=S.p){S.p=p;beep(300,.05)}}}
+addEventListener("keydown",e=>{if(e.key=="ArrowLeft"||e.key=="a"||e.key=="q")mv(-1);if(e.key=="ArrowRight"||e.key=="d")mv(1)});
+$("c").addEventListener("pointerdown",e=>mv(e.clientX<innerWidth/2?-1:1));
+let rnd=Math.random,MODE=0;
+const rg=(x,y)=>Array.from({length:y-x},(_,i)=>x+i),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+function seed(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+/* ===== RÉGLAGES À REMPLIR (voir le guide) : régie pub, lien de paiement Mobile Money, classement ===== */
+const CFG={AD_CLIENT:"",AD_SLOT:"",PAY_LINK:"",PRICE_SKINS:"1 000 FCFA",PRICE_NOADS:"1 500 FCFA",LB_URL:""};
+const H={skins:["1b96fb3ad65b","2a2098c3e277","a3cc92381d9d","3605e267af8d","31d10bae5e3b","58bab375fd1a","ba74fee795d7","63d885118a43","f6bbd0fd4080","26f4f7f7d5e9"],noads:["c8256a8b626c","d09b85252f49","ee1cf8f2389c","a791d1f868bf","d156154fe350","00f7d69b9cbc","a15d02438cf0","e6880081d147","106ab2c959b6","1f57d5dcebd0"]};
+const ri=n=>Math.floor(rnd()*n),pc=a=>a[ri(a.length)],SB={2:"₂",3:"₃",5:"₅"},SP=["","¹","²","³","⁴"];
+const A=[
+()=>{const[a,b]=pc([[1,2],[1,3],[3,4],[2,3],[1,4]]);return{t:"fractions égales à "+a+"/"+b,tip:"Deux fractions sont égales si on multiplie ou divise le haut et le bas par le même nombre : 1/2 = 2/4 = 3/6.",gen:w=>{if(w){const k=2+ri(4);return a*k+"/"+b*k}let x,y;do{y=2+ri(12);x=1+ri(y-1)}while(x*b==y*a);return x+"/"+y}}},
+()=>{const e=1+ri(3);return{t:"logarithmes égaux à "+e,tip:"log₂8 = 3 car 2³ = 8 : le logarithme est l’exposant à donner à la base.",gen:w=>{let u;do{u=1+ri(3)}while((u==e)!==w);const b=pc([2,3,5]);return"log"+SB[b]+Math.pow(b,u)}}},
+()=>{const P=[];[2,3,4,5,8,16].forEach(b=>[1,2,3,4].forEach(n=>P.push([b+"^"+n,Math.pow(b,n)])));const T=pc([4,8,16,64,256]);return{t:"puissances égales à "+T,tip:"2⁴ = 4² = 16 : plusieurs écritures peuvent donner le même résultat.",gen:w=>pc(P.filter(p=>(p[1]==T)==w))[0]}},
+()=>{const v=1+ri(4);return{t:"ln / exp égaux à "+v,tip:"ln et exp sont réciproques : ln(eˣ) = x et e^(ln x) = x.",gen:w=>{let u;do{u=1+ri(4)}while((u==v)!==w);return pc(["ln e"+SP[u],"e^ln"+u])}}},
+()=>{const P=[["x→∞\n1/x",0],["x→∞\n5/x",0],["x→∞\n1/x²",0],["x→0\nsin x/x",1],["x→∞\n(x+1)/x",1],["x→∞\n(2x+1)/x",2],["x→1\n2x",2],["x→∞\n(3x−1)/x",3],["x→1\n2x+1",3],["x→∞\n4+1/x",4],["x→2\nx²",4],["x→3\nx+1",4]],T=pc([0,1,2,3,4]);return{t:"limites égales à "+T,tip:"Quand x→∞, 1/x tend vers 0 ; (2x+1)/x tend vers 2 ; et sin x/x tend vers 1 quand x→0.",gen:w=>pc(P.filter(p=>(p[1]==T)==w))[0]}}
+];
+function mk(i){return i<R.length?R[i]:A[i-R.length]()}
+function pk(r,w){if(r.gen)return r.gen(w);let n;do{n=1+ri(60)}while(r.f(n)!==w);return""+n}
+function own(){try{return JSON.parse(localStorage.getItem("azo_own")||"{}")}catch(e){return{}}}
+function give(k){const o=own();o[k]=1;try{localStorage.setItem("azo_own",JSON.stringify(o))}catch(e){}}
+const SK=[{id:"cristal",n:"Cristal",c:0x35e0ff},{id:"or",n:"Or",c:0xffc400},{id:"rose",n:"Néon rose",c:0xff4fd8},{id:"plasma",n:"Plasma",c:0x4dff9a}];
+function skin(id){const i=Math.max(0,SK.findIndex(s=>s.id==id)),c=SK[i].c;player.material.color.setHex(c);player.material.emissive.setHex(c);player.geometry=[new THREE.OctahedronGeometry(.9),new THREE.IcosahedronGeometry(.9),new THREE.TorusKnotGeometry(.6,.22,48,8),new THREE.DodecahedronGeometry(.9)][i];try{localStorage.setItem("azo_skin",id)}catch(e){}}
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,12)}
+function shop(){const o=own(),pk=o.skins;$("bx").innerHTML="<h1>Boutique</h1><p>Skins</p>"+SK.map((s,i)=>"<button class='alt' data-s='"+s.id+"'"+(i&&!pk?" disabled style='opacity:.4'":"")+">"+(i&&!pk?"🔒 ":"")+s.n+"</button>").join("")+"<p>"+(pk?"✅ Pack skins débloqué":"Pack skins : "+CFG.PRICE_SKINS)+"<br>"+(o.noads?"✅ Sans pub actif":"Sans pub (à vie) : "+CFG.PRICE_NOADS)+"</p><button id='bu'>Payer par Mobile Money</button><input id='cdk' placeholder='Code reçu après paiement'><button id='ok'>Valider le code</button><p id='ms'></p><button class='alt' id='bk'>Retour</button>";
+document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{skin(b.dataset.s);$("ms").textContent="Skin choisi ✔"});
+$("bu").onclick=()=>{if(CFG.PAY_LINK)window.open(CFG.PAY_LINK,"_blank");else $("ms").textContent="Paiement bientôt disponible."};
+$("ok").onclick=async()=>{try{const h=await sha($("cdk").value.trim().toUpperCase()),k=H.skins.includes(h)?"skins":H.noads.includes(h)?"noads":0;if(!k){$("ms").textContent="Code invalide.";return}give(k);if(k=="noads")$("ad").classList.add("hide");shop();$("ms").textContent="Débloqué ✔ Merci !"}catch(e){$("ms").textContent="Erreur, réessaie."}};
+$("bk").onclick=menu}
+function pseudo(){try{let p=localStorage.getItem("azo_n");if(!p){p="Joueur"+(1000+ri(9000));localStorage.setItem("azo_n",p)}return p}catch(e){return"Joueur"}}
+async function lb(sc){if(!CFG.LB_URL)return"";try{await fetch(CFG.LB_URL,{method:"POST",mode:"no-cors",body:JSON.stringify({n:pseudo(),s:sc,m:MODE})});const t=await(await fetch(CFG.LB_URL)).json();return"<p>🏆 Classement<br>"+t.slice(0,5).map((x,i)=>(i+1)+". "+esc(x.n)+" — "+x.s).join("<br>")+"</p>"}catch(e){return""}}
+if(own().noads)$("ad").classList.add("hide");
+else if(CFG.AD_CLIENT){const s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+CFG.AD_CLIENT;document.head.appendChild(s);window.adsbygoogle=window.adsbygoogle||[];window.adBreak=window.adConfig=o=>adsbygoogle.push(o);adConfig({preloadAdBreaks:"on"});$("ad").innerHTML="<ins class='adsbygoogle' style='display:block;width:100%;height:50px' data-ad-client='"+CFG.AD_CLIENT+"' data-ad-slot='"+CFG.AD_SLOT+"'></ins>";adsbygoogle.push({})}
+function menu(){$("bx").innerHTML="<h1>AZO PRISM</h1><p>Un jeu de réflexion et d’arcade en 3D.</p><p>Une <b>règle de maths</b> s’affiche en haut. Déplace-toi sur le cube qui la respecte avant de le toucher. Un mauvais cube = une vie en moins.</p><p>📱 Touche la moitié gauche ou droite de l’écran<br>💻 Flèches ← → (ou Q / D)</p><button data-m='0'>Niveau Bases (nombres)</button><button data-m='1'>Niveau Avancé (fractions, log, exp, limites)</button><button data-m='2'>🏆 Défi du jour (tous niveaux)</button><button class='alt' id='sh'>🛒 Boutique & skins</button><p><a href='confidentialite.html' target='_blank' rel='noopener' style='color:var(--ac);font-size:13px'>Confidentialité</a></p>";document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{MODE=+b.dataset.m;beep(440,.1);start()});$("sh").onclick=shop}
+menu();
+try{const k=localStorage.getItem("azo_skin");if(k&&k!="cristal"&&own().skins)skin(k)}catch(e){}
+let last=performance.now(),T=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;T+=dt;
+player.rotation.y+=dt*2;player.rotation.x+=dt;
+if(S.st=="play"){const sp=Math.min(7+S.cnt*.13,17);S.acc+=sp*dt;const gap=12+S.extra;
+if(S.acc>=gap){S.acc=0;S.extra=0;spawn()}
+grid.position.z=(grid.position.z+sp*dt)%3;
+rows.forEach(r=>{r.z+=sp*dt;r.m.forEach(m=>{m.position.z=r.z;m.rotation.y=Math.sin(T*2+r.z)*.15});
+if(!r.done&&r.z>5.1){r.done=true;S.cnt++;if(r.v[S.p]){S.combo++;S.score+=10*Math.min(S.combo,5);beep(520+S.combo*40,.12);r.m[S.p].visible=false;player.scale.setScalar(1.4)}
+else{S.lives--;S.combo=0;shake=.5;beep(120,.3);r.m[S.p].visible=false;if(S.lives<=0)over()}hud()}});
+while(rows.length&&rows[0].z>14){rows[0].m.forEach(m=>scene.remove(m));rows.shift()}
+const nr=rows.find(r=>!r.done);if(nr&&nr.r!==S.cur){S.cur=nr.r;$("rule").textContent="Attrape : "+nr.r.t;$("rule").classList.remove("hide");toast("💡 <b>"+nr.r.t+"</b><br>"+nr.r.tip)}}
+player.position.x+=(L[S.p||1]-player.position.x)*Math.min(1,dt*14);
+player.scale.setScalar(player.scale.x+(1-player.scale.x)*Math.min(1,dt*10));
+shake=Math.max(0,shake-dt*1.5);cam.position.x=(Math.random()-.5)*shake;
+ren.render(scene,cam)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
